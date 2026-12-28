@@ -1,6 +1,6 @@
 import React, { useState as state, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { createClient } from "@supabase/supabase-js";
+
 import {
   Aperture,
   House,
@@ -58,40 +58,45 @@ import {
   drafts,
 } from "./model";
 import Editor from "./Editor";
-import { Rules, Assistant, Portal, Extras } from "./Tools";
-const icons = [
-  House,
-  Columns3,
-  CalendarDays,
-  Wrench,
-  ClipboardList,
-  Users,
+import { Rules, Assistant, Extras } from "./Tools";
+import { Accounts, Dock, Access, request } from "./Accounts";
+import "./phone.css";
+const icons = {
+  Home: House,
+  Jobs: Wrench,
+  Dispatch: Columns3,
+  Schedule: CalendarDays,
+  "Daily reports": ClipboardList,
+  Team: UsersRound,
+  Attendance: Clock,
+  Reports: ChartPie,
+  Finances: Wallet,
+  Customers: Users,
+  Quotes: FileText,
+  Invoices: Receipt,
+  "Job profit": ChartNoAxesColumn,
+  "Vans and stock": Truck,
+  Certificates: Award,
+  Compliance: ShieldCheck,
+  "Business setup": Settings,
   Inbox,
-  Phone,
-  Star,
-  Globe,
-  FileText,
-  Receipt,
-  ChartNoAxesColumn,
-  Wallet,
-  Zap,
-  TrendingUp,
-  Eraser,
-  List,
-  UsersRound,
-  Clock,
-  Truck,
-  Award,
-  ShieldCheck,
-  ChartPie,
-  Settings,
-];
-const pages = Object.values(groups).flat();
-const env = import.meta.env,
-  db =
-    env.VITE_SUPABASE_URL && env.VITE_SUPABASE_KEY
-      ? createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_KEY)
-      : null;
+  Automations: Zap,
+  Opportunities: TrendingUp,
+};
+const mainPages = ["Home", "Jobs", "Daily reports", "Team"];
+const menuGroups = {
+  Workspace: mainPages,
+  Operations: ["Dispatch", "Schedule", "Attendance", "Vans and stock"],
+  Money: ["Finances", "Quotes", "Invoices", "Job profit"],
+  Business: [
+    "Customers",
+    "Inbox",
+    "Reports",
+    "Certificates",
+    "Compliance",
+    "Business setup",
+  ],
+};
 const fmt = (d) =>
   new Date(d + "T12:00").toLocaleDateString("en-GB", {
     day: "numeric",
@@ -99,19 +104,7 @@ const fmt = (d) =>
   });
 const now = () => new Date().toTimeString().slice(0, 5);
 const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-async function api(data = {}) {
-  const res = await fetch("http://localhost:5177/owner", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-  if (!res.ok || !res.headers.get("content-type")?.includes("json"))
-    throw Error(
-      "Portal unavailable. Run npm run portal at localhost:5176 and check your Wi-Fi.",
-    );
-  return res.json();
-}
-function App() {
+function App({ account, refresh, logout }) {
   const [page, go] = state("Home"),
     [b, scope] = state(Number(localStorage.unit ?? -1)),
     [menu, toggle] = state(false),
@@ -120,46 +113,29 @@ function App() {
     [edit, set] = state(null),
     [filter, choose] = state("All"),
     [date, pick] = state(day()),
-    [mode, switchMode] = state(localStorage.workspace || "demo"),
-    [user, login] = state(null),
+    [mode, switchMode] = state(
+      account
+        ? "shared"
+        : localStorage.workspace === "local"
+          ? "local"
+          : "demo",
+    ),
     [rows, save] = state([]),
     [error, warn] = state(""),
-    [portal, connect] = state({ links: [] }),
     [time, tick] = state(now()),
     [busy, lock] = state(false),
     [range, period] = state(30);
   useEffect(() => {
     const timer = setInterval(() => tick(now()), 15000);
-    const sub = db?.auth.onAuthStateChange((_, s) => login(s?.user || null));
-    return () => {
-      clearInterval(timer);
-      sub?.data.subscription.unsubscribe();
-    };
+    return () => clearInterval(timer);
   }, []);
   useEffect(() => {
-    let active = true;
-    save([]);
+    if (account) {
+      save(account.rows);
+      return;
+    }
     warn("");
-    connect({ links: [] });
-    if (mode === "cloud") {
-      if (user && db)
-        (async () => {
-          const all = [];
-          while (active) {
-            const { data, error } = await db
-              .from("records")
-              .select("payload")
-              .order("id")
-              .range(all.length, all.length + 499);
-            if (error) return warn(error.message);
-            all.push(...data.map((x) => x.payload));
-            if (data.length < 500) {
-              if (active) save(all);
-              return;
-            }
-          }
-        })();
-    } else {
+    {
       if (!localStorage[mode])
         localStorage[mode] = JSON.stringify(
           mode === "demo" ? demo(sample()) : [],
@@ -172,47 +148,11 @@ function App() {
       }
       save(a);
     }
-    return () => {
-      active = false;
-    };
-  }, [mode, user]);
-  useEffect(() => {
-    if (mode !== "local") return;
-    let active = true;
-    async function poll() {
-      try {
-        const p = await api();
-        if (!active) return;
-        const a = JSON.parse(localStorage.local);
-        const ids = new Set(
-          a
-            .filter((r) => r.kind === "Worker" || r.kind === "Customer")
-            .map((r) => r.id),
-        );
-        p.links = p.links.filter((l) => ids.has(l.id));
-        p.reports = p.reports.filter((r) => ids.has(r.worker));
-        connect(p);
-        if (p.reports.length) {
-          const added = p.reports.filter((r) => !a.some((x) => x.id === r.id));
-          const next = [...added, ...a];
-          localStorage.local = JSON.stringify(next);
-          save(next);
-          await api({ ack: p.reports.map((r) => r.id) });
-        }
-      } catch (e) {
-        if (active) warn(e.message);
-      }
-    }
-    poll();
-    const timer = setInterval(poll, 5000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [mode]);
+  }, [mode, account]);
   function nav(p) {
     go(p);
     toggle(false);
+    show(false);
     search("");
     choose("All");
     pick(day());
@@ -272,49 +212,10 @@ function App() {
     net = total(recent, "Income") - total(recent, "Expense");
   const create = (k = kind, extra = {}) =>
     set(make(k, Math.max(0, b), { date, ...extra }));
-  async function portalAction(action, r, source = rows) {
-    const client = r?.kind === "Customer";
-    const items = r
-      ? source
-          .filter(
-            (j) =>
-              j.b === r.b &&
-              (client
-                ? j.customer === r.id &&
-                  ["Job", "Invoice", "Quote"].includes(j.kind) &&
-                  j.status !== "Draft"
-                : j.worker === r.id &&
-                  j.kind === "Job" &&
-                  !["Completed", "Cancelled"].includes(j.status)),
-          )
-          .map((j) => ({
-            id: j.id,
-            title:
-              j.title +
-              (priced.includes(j.kind) ? " · " + money(j.amount) : ""),
-            date: j.date,
-            time: j.kind === "Job" ? j.time : "",
-            status: j.status,
-          }))
-      : [];
-    const p = await api({
-      action,
-      id: r?.id,
-      profile: r && {
-        client,
-        name: r.title,
-        b: r.b,
-        business: biz[r.b],
-        jobs: items,
-      },
-    });
-    connect(p);
-    return p;
-  }
   async function commit(updates = [], remove) {
     lock(true);
     try {
-      const base = mode === "cloud" ? rows : JSON.parse(localStorage[mode]);
+      const base = account ? rows : JSON.parse(localStorage[mode]);
       if (
         remove &&
         base.some((r) => [r.worker, r.customer, r.job].includes(remove.id))
@@ -336,40 +237,13 @@ function App() {
           (x) => x.id !== remove?.id && !updates.some((y) => x.id === y.id),
         ),
       ];
-      if (mode === "cloud") {
-        const table = db.from("records");
-        const { error } = await (remove
-          ? table.delete().eq("id", remove.id)
-          : table.upsert(
-              updates.map((payload) => ({ id: payload.id, payload })),
-            ));
-        if (error) throw error;
+      if (account) {
+        await request("records", { updates, remove: remove?.id });
+        await refresh();
       } else {
-        if (mode === "local" && portal.links.length) {
-          for (const link of portal.links) {
-            const profile = a.find((r) => r.id === link.id);
-            if (!profile && link.id !== remove?.id) continue;
-            if (!profile || profile.status !== "Active")
-              await portalAction("revoke", { id: link.id });
-            else if (
-              [...updates, remove].some(
-                (x) =>
-                  x &&
-                  [
-                    x.id,
-                    x.worker,
-                    x.customer,
-                    base.find((y) => y.id === x.id)?.customer,
-                    base.find((y) => y.id === x.id)?.worker,
-                  ].includes(link.id),
-              )
-            )
-              await portalAction("publish", profile, a);
-          }
-        }
         localStorage[mode] = JSON.stringify(a);
       }
-      save(a);
+      if (!account) save(a);
       set(null);
       warn("");
     } catch (e) {
@@ -446,14 +320,13 @@ function App() {
     set,
     commit,
     list,
-    portal,
-    portalAction,
+    account,
+    refresh,
+    logout,
     mode,
     range,
     period,
     change,
-    user,
-    db,
   };
   function dispatch(d) {
     const scheduled = jobs.filter(
@@ -755,11 +628,11 @@ function App() {
           <Aperture />
           Directorcrix <PanelLeft />
         </button>
-        {Object.entries(groups).map(([label, links]) => (
+        {Object.entries(menuGroups).map(([label, links]) => (
           <div key={label}>
             <small>{label}</small>
             {links.map((p) => {
-              const Icon = icons[pages.indexOf(p)],
+              const Icon = icons[p],
                 n =
                   p === "Inbox"
                     ? unread.length
@@ -770,22 +643,37 @@ function App() {
                 <button
                   key={p}
                   onClick={() => nav(p)}
-                  className={page === p ? "active" : ""}
+                  className={
+                    (page === p ? "active " : "") +
+                    (mainPages.includes(p) ? "primaryNav" : "")
+                  }
                 >
                   <Icon />
-                  {p}
+                  {p === "Reports"
+                    ? "Business reports"
+                    : p === "Vans and stock"
+                      ? "Inventory"
+                      : p}
                   {n > 0 && <b>{n}</b>}
                 </button>
               );
             })}
           </div>
         ))}
+        {account ? (
+          <button onClick={logout}>Sign out</button>
+        ) : (
+          <a className="signLink" href="http://localhost:5180">
+            Account sign in ↗
+          </a>
+        )}
       </aside>
+      <Dock {...{ menu, toggle, page, nav }} count={pending.length} />
       <main>
         <header>
-          <button className="mobile" onClick={() => toggle(true)}>
-            <Menu />
-          </button>
+          <span className="mobile">
+            <Aperture />
+          </span>
           <select
             aria-label="Business workspace"
             value={b}
@@ -799,7 +687,7 @@ function App() {
             ))}
           </select>
           <button className="mode" onClick={() => nav("Business setup")}>
-            {mode === "demo" ? "Demo" : mode === "local" ? "Local" : "Cloud"}
+            {mode === "demo" ? "Demo" : mode === "local" ? "Local" : "Owner"}
           </button>
           <span className="grow" />
           <button onClick={() => show(!ask)}>
@@ -829,119 +717,110 @@ function App() {
           <button onClick={() => nav("Business setup")}>DC</button>
         </header>
         {error && <p>{error}</p>}
-        {mode === "cloud" && !user ? (
-          <section>
-            <h2>Supabase sign in</h2>
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const { error } = await db.auth.signInWithPassword(
-                  Object.fromEntries(new FormData(e.target)),
-                );
-                if (error) warn(error.message);
-              }}
-            >
-              <input required type="email" name="email" placeholder="Email" />
-              <input
-                required
-                name="password"
-                type="password"
-                placeholder="Password"
-              />
-              <button>Sign in</button>
-            </form>
-            <button onClick={() => change("demo")}>Return to demo</button>
-          </section>
-        ) : query ? (
-          <section>
-            <h2>Search results</h2>
-            {list(results)}
-          </section>
-        ) : page === "Home" ? (
-          home()
-        ) : (
-          <>
-            <div className="head title">
-              <div>
-                <h1>{page}</h1>
-                <small>
-                  {biz[b] || "All businesses"} ·{" "}
-                  {mode === "demo" ? "Sample data" : "Directorcrix"}
-                </small>
+        <div key={page} className="screen">
+          {query ? (
+            <section>
+              <h2>Search results</h2>
+              {list(results)}
+            </section>
+          ) : page === "Home" ? (
+            home()
+          ) : (
+            <>
+              <div className="head title">
+                <div>
+                  <h1>{page}</h1>
+                  <small>
+                    {biz[b] || "All businesses"} ·{" "}
+                    {mode === "demo" ? "Sample data" : "Directorcrix"}
+                  </small>
+                </div>
+                {pageKind[page] && (
+                  <button className="white" onClick={() => create()}>
+                    <Plus />
+                    New {kind.toLowerCase()}
+                  </button>
+                )}
               </div>
-              {pageKind[page] && (
-                <button className="white" onClick={() => create()}>
-                  <Plus />
-                  New {kind.toLowerCase()}
-                </button>
-              )}
-            </div>
-            {page === "Dispatch" ? (
-              dispatch(date)
-            ) : page === "Automations" || page === "Everything it does" ? (
-              <Rules {...ctx} log={page !== "Automations"} />
-            ) : !pageKind[page] || page === "Opportunities" ? (
-              <Extras {...ctx} page={page} all={rows} />
-            ) : (
-              <>
-                {page === "Daily reports" && (
+              {page === "Dispatch" ? (
+                dispatch(date)
+              ) : page === "Automations" || page === "Everything it does" ? (
+                <Rules {...ctx} log={page !== "Automations"} />
+              ) : !pageKind[page] || page === "Opportunities" ? (
+                <Extras {...ctx} page={page} all={rows} />
+              ) : (
+                <>
+                  {page === "Daily reports" && (
+                    <section>
+                      <div className="head">
+                        <h3>Awaiting reports · {missing.length}</h3>
+                        <input
+                          type="date"
+                          value={date}
+                          onChange={(e) => pick(e.target.value)}
+                        />
+                      </div>
+                      <div className="tabs">
+                        {missing.map((w) => (
+                          <button
+                            key={w.id}
+                            onClick={() =>
+                              create("Report", { worker: w.id, b: w.b })
+                            }
+                          >
+                            {w.title} +
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {page === "Team" &&
+                    (account ? (
+                      <Access {...ctx} />
+                    ) : (
+                      <section>
+                        <h3>Individual worker accounts</h3>
+                        <p>
+                          Open the account server to manage logins and collect
+                          reports. This preview stays separate.
+                        </p>
+                        <a href="http://localhost:5180">Open sign in ↗</a>
+                      </section>
+                    ))}
                   <section>
                     <div className="head">
-                      <h3>Awaiting reports · {missing.length}</h3>
-                      <input
-                        type="date"
-                        value={date}
-                        onChange={(e) => pick(e.target.value)}
-                      />
+                      <div className="tabs">
+                        {filters.map((f) => (
+                          <button
+                            key={f}
+                            className={filter === f ? "active" : ""}
+                            onClick={() => choose(f)}
+                          >
+                            {f}
+                          </button>
+                        ))}
+                      </div>
+                      {page === "Schedule" && (
+                        <input
+                          type="date"
+                          value={date}
+                          onChange={(e) => pick(e.target.value)}
+                        />
+                      )}
                     </div>
-                    <div className="tabs">
-                      {missing.map((w) => (
-                        <button
-                          key={w.id}
-                          onClick={() =>
-                            create("Report", { worker: w.id, b: w.b })
-                          }
-                        >
-                          {w.title} +
-                        </button>
-                      ))}
-                    </div>
+                    {list(items)}
                   </section>
-                )}
-                {["Team", "Customer portal"].includes(page) && (
-                  <Portal {...ctx} client={page === "Customer portal"} />
-                )}
-                <section>
-                  <div className="head">
-                    <div className="tabs">
-                      {filters.map((f) => (
-                        <button
-                          key={f}
-                          className={filter === f ? "active" : ""}
-                          onClick={() => choose(f)}
-                        >
-                          {f}
-                        </button>
-                      ))}
-                    </div>
-                    {page === "Schedule" && (
-                      <input
-                        type="date"
-                        value={date}
-                        onChange={(e) => pick(e.target.value)}
-                      />
-                    )}
-                  </div>
-                  {list(items)}
-                </section>
-              </>
-            )}
-          </>
-        )}
+                </>
+              )}
+            </>
+          )}
+        </div>
       </main>
       {ask && <Assistant key={b + mode} {...ctx} close={() => show(false)} />}
       {edit && <Editor {...ctx} rows={rows} edit={edit} busy={busy} />}
     </div>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(
+  import.meta.env.PROD ? <Accounts Owner={App} /> : <App />,
+);

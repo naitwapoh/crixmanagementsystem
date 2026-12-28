@@ -5,3 +5,7 @@ dist/
 *.log
 .supabase/
 supabase/.temp/
+
+*.sqlite*
+owner-setup.txt
+

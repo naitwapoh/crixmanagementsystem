@@ -2,73 +2,6 @@ import React, { useState as state } from "react";
 import { Plus, X, Send } from "lucide-react";
 import { day, businesses as biz } from "./data";
 import { triggers, make, money, total } from "./model";
-export function Portal({ client, mode, by, portal, portalAction, change }) {
-  const [message, say] = state("");
-  async function act(action, r) {
-    try {
-      const p = await portalAction(action, r);
-      if (action === "publish") {
-        const url =
-          (p.address || "http://localhost:5177/portal") +
-          "#" +
-          p.links.find((x) => x.id === r.id).key;
-        say(url);
-        await navigator.clipboard.writeText(url).catch(() => {});
-      } else say("");
-    } catch (e) {
-      say(e.message);
-    }
-  }
-  return (
-    <section>
-      <div className="head">
-        <h3>{client ? "Customer access" : "Worker reporting links"}</h3>
-        {mode === "local" && (
-          <button onClick={() => act(portal.address ? "stop" : "start")}>
-            {portal.address ? "Stop Wi-Fi sharing" : "Enable Wi-Fi sharing"}
-          </button>
-        )}
-      </div>
-      {mode !== "local" ? (
-        <button onClick={() => change("local")}>
-          Open local workspace to create private links →
-        </button>
-      ) : (
-        <>
-          <p>
-            {portal.address
-              ? "Sharing on " + portal.address
-              : "Only this computer."}{" "}
-            Anyone with a link can view the published{" "}
-            {client ? "bookings and bills" : "jobs and submit reports"}. Use
-            only trusted Wi-Fi. Links use HTTP. Revoke access when finished.
-          </p>
-          {by(client ? "Customer" : "Worker")
-            .filter((w) => w.status === "Active")
-            .map((w) => (
-              <div className="line" key={w.id}>
-                <strong>
-                  {w.title} · {biz[w.b]}
-                </strong>
-                <button onClick={() => act("publish", w)}>Copy link</button>
-                {portal.links.some((l) => l.id === w.id) && (
-                  <button onClick={() => act("revoke", w)}>Revoke</button>
-                )}
-              </div>
-            ))}
-          {message && (
-            <input
-              aria-label="Private link"
-              readOnly
-              value={message}
-              onClick={(e) => e.target.select()}
-            />
-          )}
-        </>
-      )}
-    </section>
-  );
-}
 export function Rules({ by, b, create, set, commit, list, log }) {
   const [tab, choose] = state(log ? "Run log" : "Library"),
     [q, search] = state(""),
@@ -321,8 +254,8 @@ export function Extras({
   workers,
   mode,
   change,
-  user,
-  db,
+  account,
+  logout,
   range,
   period,
 }) {
@@ -332,27 +265,24 @@ export function Extras({
       <section>
         <h3>Directorcrix Management System</h3>
         <p>
-          Local and demo workspaces are separate. Use the same browser on this
-          computer for local records.
+          {account
+            ? "Signed in as " + account.login + " · Owner"
+            : "Local records and the demo stay in this browser. Account records are stored separately."}
         </p>
         <div className="tabs">
-          {["demo", "local", "cloud"].map((m, i) => (
-            <button
-              key={m}
-              disabled={m === "cloud" && !db}
-              className={m === mode ? "active" : ""}
-              onClick={() => change(m)}
-            >
-              {
-                [
-                  "Demo with sample data",
-                  "Local business records",
-                  "Supabase cloud",
-                ][i]
-              }
-            </button>
-          ))}
-          {user && <button onClick={() => db.auth.signOut()}>Sign out</button>}
+          {account ? (
+            <button onClick={logout}>Sign out</button>
+          ) : (
+            <>
+              <button onClick={() => change("demo")}>
+                Demo with sample data
+              </button>
+              <button onClick={() => change("local")}>
+                Local business records
+              </button>
+              <a href="http://localhost:5180">Account sign in ↗</a>
+            </>
+          )}
           <a
             download={"directorcrix-" + mode + "-" + day() + ".json"}
             href={
