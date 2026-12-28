@@ -1,0 +1,115 @@
+<!doctype html><meta charset="utf-8" /><meta
+  name="viewport"
+  content="width=device-width,initial-scale=1"
+/><title>Directorcrix portal</title
+><style>
+  body {
+    background: linear-gradient(130deg, #63514d, #17171a 60%) fixed;
+    color: white;
+    margin: 32px auto;
+    max-width: 520px;
+    padding: 16px;
+    font: 15px system-ui;
+  }
+  article,
+  form {
+    background: #ffffff10;
+    border: 1px solid #ffffff24;
+    border-radius: 16px;
+    padding: 18px;
+    margin: 12px 0;
+  }
+  input:not([type="checkbox"]),
+  select,
+  button,
+  textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    background: #29282a;
+    color: white;
+    padding: 12px;
+    border: 1px solid #ffffff38;
+    border-radius: 10px;
+    margin: 6px 0 14px;
+    font: inherit;
+  }
+  button {
+    background: #edf0ff;
+    color: #181818;
+    font-weight: bold;
+    margin-top: 18px;
+  }
+  p {
+    white-space: pre-wrap;
+  }
+</style>
+<b>◉ Directorcrix</b>
+<h2 id="namebox"></h2>
+<div id="jobs"></div>
+<form hidden>
+  <h3>Daily report</h3>
+  <label
+    >Assignment<select name="job">
+      <option value="">General update</option>
+    </select></label
+  ><label>Work completed<input required name="title" maxlength="200" /></label
+  ><label
+    >Hours worked<input
+      required
+      name="hours"
+      type="number"
+      step=".25"
+      min="0"
+      max="24" /></label
+  ><label
+    >Results and next steps<textarea
+      name="notes"
+      rows="4"
+      maxlength="4000"
+      required
+    ></textarea></label
+  ><label><input name="issue" type="checkbox" /> Needs owner attention</label
+  ><button>Submit report</button>
+</form>
+<p id="msg"></p>
+<script>
+  const form = document.querySelector("form"),
+    key = location.hash.slice(1);
+  async function load(report) {
+    try {
+      const res = await fetch(location.pathname, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key, report }),
+      });
+      if (!res.ok) throw Error();
+      const data = await res.json();
+      namebox.textContent = data.name + " · " + data.business;
+      jobs.textContent = data.jobs.length ? "" : "No current assignments";
+      form.job.length = 1;
+      for (const j of data.jobs) {
+        let el = document.createElement("article");
+        el.textContent = [j.date, j.time, j.title, j.status]
+          .filter(Boolean)
+          .join(" · ");
+        jobs.append(el);
+        form.job.add(new Option(j.title, j.id));
+      }
+      form.hidden = data.client;
+      if (report) {
+        form.reset();
+        msg.textContent = "Report submitted to the owner.";
+      }
+    } catch {
+      msg.textContent = "Could not connect. Check your link and network.";
+    }
+  }
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    form.querySelector("button").disabled = true;
+    await load(Object.fromEntries(new FormData(form)));
+    form.querySelector("button").disabled = false;
+  };
+  load();
+</script>

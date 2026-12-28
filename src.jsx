@@ -3,66 +3,146 @@ import { createRoot } from "react-dom/client";
 import { createClient } from "@supabase/supabase-js";
 import {
   Aperture,
-  LayoutDashboard,
+  House,
+  Columns3,
   CalendarDays,
+  Wrench,
+  ClipboardList,
+  Users,
+  Inbox,
+  Phone,
+  Star,
+  Globe,
+  FileText,
+  Receipt,
+  ChartNoAxesColumn,
   Wallet,
-  Boxes,
-  Video,
-  Pickaxe,
-  FlaskConical,
+  Zap,
+  TrendingUp,
+  Eraser,
+  List,
+  UsersRound,
+  Clock,
+  Truck,
+  Award,
+  ShieldCheck,
+  ChartPie,
   Settings,
   Search,
   Plus,
-  ArrowUpRight,
-  ChevronRight,
-  X,
   Menu,
-  Download,
+  X,
+  ArrowUpRight,
+  MessageSquare,
+  ChevronRight,
+  PanelLeft,
+  Check,
+  Send,
 } from "lucide-react";
 import "@fontsource-variable/manrope";
 import "./style.css";
-import Art from "./Art";
-import { businesses as biz, day, types, sample } from "./data";
+import { day, businesses as biz, types, sample } from "./data";
+import {
+  groups,
+  pageKind,
+  statuses,
+  priced,
+  clientKinds,
+  staffKinds,
+  jobKinds,
+  triggers,
+  make,
+  demo,
+  money,
+  total,
+  drafts,
+} from "./model";
+import Editor from "./Editor";
+import { Rules, Assistant, Portal, Extras } from "./Tools";
+const icons = [
+  House,
+  Columns3,
+  CalendarDays,
+  Wrench,
+  ClipboardList,
+  Users,
+  Inbox,
+  Phone,
+  Star,
+  Globe,
+  FileText,
+  Receipt,
+  ChartNoAxesColumn,
+  Wallet,
+  Zap,
+  TrendingUp,
+  Eraser,
+  List,
+  UsersRound,
+  Clock,
+  Truck,
+  Award,
+  ShieldCheck,
+  ChartPie,
+  Settings,
+];
+const pages = Object.values(groups).flat();
 const env = import.meta.env,
   db =
     env.VITE_SUPABASE_URL && env.VITE_SUPABASE_KEY
       ? createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_KEY)
       : null;
-const icons = [Video, Pickaxe, FlaskConical],
-  pages = ["Overview", "Schedule", "Finances", "Inventory", ...biz, "Settings"],
-  navIcons = [LayoutDashboard, CalendarDays, Wallet, Boxes, ...icons, Settings];
-const money = (n) => "TZS " + n.toLocaleString("en-US"),
-  format = (d, opts = { month: "short", day: "numeric" }) =>
-    new Date(d + "T12:00").toLocaleDateString("en-US", opts);
-const total = (rows, k) =>
-  rows.reduce((a, r) => a + (r.kind === k ? r.amount : 0), 0);
-const kinds = ["Job", "Income", "Expense", "Stock"];
+const fmt = (d) =>
+  new Date(d + "T12:00").toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+  });
+const now = () => new Date().toTimeString().slice(0, 5);
+const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+async function api(data = {}) {
+  const res = await fetch("http://localhost:5177/owner", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok || !res.headers.get("content-type")?.includes("json"))
+    throw Error(
+      "Portal unavailable. Run npm run portal at localhost:5176 and check your Wi-Fi.",
+    );
+  return res.json();
+}
 function App() {
-  const [page, go] = state(0),
+  const [page, go] = state("Home"),
+    [b, scope] = state(Number(localStorage.unit ?? -1)),
     [menu, toggle] = state(false),
-    [range, period] = state(30),
-    [edit, set] = state(null),
+    [ask, show] = state(false),
     [query, search] = state(""),
+    [edit, set] = state(null),
     [filter, choose] = state("All"),
-    [busy, lock] = state(false);
-  const [mode, switchMode] = state(localStorage.workspace || "demo"),
+    [date, pick] = state(day()),
+    [mode, switchMode] = state(localStorage.workspace || "demo"),
     [user, login] = state(null),
     [rows, save] = state([]),
-    [error, warn] = state("");
+    [error, warn] = state(""),
+    [portal, connect] = state({ links: [] }),
+    [time, tick] = state(now()),
+    [busy, lock] = state(false),
+    [range, period] = state(30);
   useEffect(() => {
-    if (db) {
-      const { data } = db.auth.onAuthStateChange((_, s) =>
-        login(s?.user || null),
-      );
-      return () => data.subscription.unsubscribe();
-    }
+    const timer = setInterval(() => tick(now()), 15000);
+    const sub = db?.auth.onAuthStateChange((_, s) => login(s?.user || null));
+    return () => {
+      clearInterval(timer);
+      sub?.data.subscription.unsubscribe();
+    };
   }, []);
   useEffect(() => {
     let active = true;
     save([]);
     warn("");
+    connect({ links: [] });
     if (mode === "cloud") {
-      if (user)
+      if (user && db)
         (async () => {
           const all = [];
           while (active) {
@@ -71,222 +151,682 @@ function App() {
               .select("payload")
               .order("id")
               .range(all.length, all.length + 499);
-            if (!active) return;
-            if (error) {
-              warn(error.message);
-              return;
-            }
+            if (error) return warn(error.message);
             all.push(...data.map((x) => x.payload));
             if (data.length < 500) {
-              save(all);
+              if (active) save(all);
               return;
             }
           }
         })();
     } else {
       if (!localStorage[mode])
-        localStorage[mode] = JSON.stringify(mode === "demo" ? sample() : []);
-      save(JSON.parse(localStorage[mode]));
+        localStorage[mode] = JSON.stringify(
+          mode === "demo" ? demo(sample()) : [],
+        );
+      let a = JSON.parse(localStorage[mode]);
+      if (mode === "demo" && !localStorage.crmDemo) {
+        if (!a.some((r) => r.kind === "Worker")) a = demo(a);
+        localStorage.demo = JSON.stringify(a);
+        localStorage.crmDemo = "1";
+      }
+      save(a);
     }
     return () => {
       active = false;
     };
   }, [mode, user]);
-  function navigate(i) {
-    go(i);
+  useEffect(() => {
+    if (mode !== "local") return;
+    let active = true;
+    async function poll() {
+      try {
+        const p = await api();
+        if (!active) return;
+        const a = JSON.parse(localStorage.local);
+        const ids = new Set(
+          a
+            .filter((r) => r.kind === "Worker" || r.kind === "Customer")
+            .map((r) => r.id),
+        );
+        p.links = p.links.filter((l) => ids.has(l.id));
+        p.reports = p.reports.filter((r) => ids.has(r.worker));
+        connect(p);
+        if (p.reports.length) {
+          const added = p.reports.filter((r) => !a.some((x) => x.id === r.id));
+          const next = [...added, ...a];
+          localStorage.local = JSON.stringify(next);
+          save(next);
+          await api({ ack: p.reports.map((r) => r.id) });
+        }
+      } catch (e) {
+        if (active) warn(e.message);
+      }
+    }
+    poll();
+    const timer = setInterval(poll, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [mode]);
+  function nav(p) {
+    go(p);
     toggle(false);
     search("");
     choose("All");
+    pick(day());
     window.scrollTo(0, 0);
   }
   function change(m) {
     localStorage.workspace = m;
     switchMode(m);
-    navigate(0);
+    nav("Home");
   }
-  const b = page >= 4 && page <= 6 ? page - 4 : -1,
-    home = page === 0 || b >= 0,
-    scope = rows.filter((r) => b < 0 || r.b === b);
-  const recent = scope.filter(
+  function select(i) {
+    localStorage.unit = i;
+    scope(i);
+    choose("All");
+    search("");
+    show(false);
+  }
+  const scoped = rows.filter((r) => b < 0 || r.b === b),
+    by = (k) => scoped.filter((r) => r.kind === k),
+    name = (id) => scoped.find((r) => r.id === id)?.title || "",
+    kind = pageKind[page] || "Job";
+  const jobs = by("Job").sort((a, c) =>
+      (a.date + a.time).localeCompare(c.date + c.time),
+    ),
+    workers = by("Worker"),
+    reports = by("Report"),
+    pending = reports.filter((r) => r.status !== "Reviewed"),
+    unread = by("Message").filter((r) => r.status === "Unread");
+  const invoices = by("Invoice").filter((r) => r.status === "Unpaid"),
+    overdue = invoices.filter((r) => r.date < day()),
+    due = by("Certificate").filter(
+      (r) => r.status === "Valid" && r.date <= day(7),
+    ),
+    low = by("Stock").filter((r) => r.amount <= r.minimum);
+  const today = jobs.filter(
+      (r) => r.date === day() && r.status !== "Cancelled",
+    ),
+    done = today.filter((r) => r.status === "Completed"),
+    live = today.find((r) => r.status === "On site"),
+    next = jobs.find(
+      (r) => r.status === "Scheduled" && r.date + r.time >= day() + time,
+    );
+  const missing = workers.filter(
+    (w) =>
+      w.status === "Active" &&
+      !reports.some((r) => r.worker === w.id && r.date === date) &&
+      !by("Shift").some(
+        (s) =>
+          s.worker === w.id &&
+          s.date === date &&
+          ["Leave", "Absent"].includes(s.status),
+      ),
+  );
+  const recent = scoped.filter(
       (r) => r.date >= day(1 - range) && r.date <= day(),
     ),
-    income = total(recent, "Income"),
-    cost = total(recent, "Expense");
-  const jobs = scope
-    .filter((r) => r.kind === "Job")
-    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
-  const today = jobs.filter((r) => r.date === day()),
-    stock = scope.filter((r) => r.kind === "Stock"),
-    low = stock.filter((r) => r.amount <= r.minimum);
-  const finances = scope
-    .filter((r) => ["Income", "Expense"].includes(r.kind))
-    .sort((a, b) => b.date.localeCompare(a.date));
-  const list = query
-    ? scope.filter((r) =>
-        [r.title, r.kind, r.type, r.notes, biz[r.b], r.date]
-          .join(" ")
-          .toLowerCase()
-          .includes(query.toLowerCase()),
-      )
-    : page === 1
-      ? jobs
-      : page === 3
-        ? stock
-        : finances;
-  function create(kind) {
-    set({
-      id: crypto.randomUUID(),
-      kind,
-      b: Math.max(0, b),
-      date: day(),
-      time: "09:00",
-      status: "Scheduled",
-      type: types[Math.max(0, b)][0],
-      title: "",
-      amount: "",
-      minimum: 0,
-      notes: "",
+    net = total(recent, "Income") - total(recent, "Expense");
+  const create = (k = kind, extra = {}) =>
+    set(make(k, Math.max(0, b), { date, ...extra }));
+  async function portalAction(action, r, source = rows) {
+    const client = r?.kind === "Customer";
+    const items = r
+      ? source
+          .filter(
+            (j) =>
+              j.b === r.b &&
+              (client
+                ? j.customer === r.id &&
+                  ["Job", "Invoice", "Quote"].includes(j.kind) &&
+                  j.status !== "Draft"
+                : j.worker === r.id &&
+                  j.kind === "Job" &&
+                  !["Completed", "Cancelled"].includes(j.status)),
+          )
+          .map((j) => ({
+            id: j.id,
+            title:
+              j.title +
+              (priced.includes(j.kind) ? " · " + money(j.amount) : ""),
+            date: j.date,
+            time: j.kind === "Job" ? j.time : "",
+            status: j.status,
+          }))
+      : [];
+    const p = await api({
+      action,
+      id: r?.id,
+      profile: r && {
+        client,
+        name: r.title,
+        b: r.b,
+        business: biz[r.b],
+        jobs: items,
+      },
     });
+    connect(p);
+    return p;
   }
-  async function update(remove = false) {
-    if (remove && !confirm("Delete this record?")) return;
+  async function commit(updates = [], remove) {
     lock(true);
     try {
-      const r = {
-        ...edit,
-        title: edit.title.trim(),
-        amount: edit.kind === "Job" ? 0 : Number(edit.amount),
-        minimum: Number(edit.minimum),
-      };
-      if (!remove && !r.title) throw Error("Enter a title");
+      const base = mode === "cloud" ? rows : JSON.parse(localStorage[mode]);
+      if (
+        remove &&
+        base.some((r) => [r.worker, r.customer, r.job].includes(remove.id))
+      )
+        throw Error(
+          "Reassign linked records first or mark this record inactive.",
+        );
+      if (
+        updates.some(
+          (r) =>
+            r.invoice &&
+            base.some((x) => x.invoice === r.invoice && x.id !== r.id),
+        )
+      )
+        throw Error("A payment has already been recorded for this invoice.");
+      const a = [
+        ...updates,
+        ...base.filter(
+          (x) => x.id !== remove?.id && !updates.some((y) => x.id === y.id),
+        ),
+      ];
       if (mode === "cloud") {
         const table = db.from("records");
         const { error } = await (remove
-          ? table.delete().eq("id", r.id)
-          : table.upsert({ id: r.id, payload: r }));
+          ? table.delete().eq("id", remove.id)
+          : table.upsert(
+              updates.map((payload) => ({ id: payload.id, payload })),
+            ));
         if (error) throw error;
+      } else {
+        if (mode === "local" && portal.links.length) {
+          for (const link of portal.links) {
+            const profile = a.find((r) => r.id === link.id);
+            if (!profile && link.id !== remove?.id) continue;
+            if (!profile || profile.status !== "Active")
+              await portalAction("revoke", { id: link.id });
+            else if (
+              [...updates, remove].some(
+                (x) =>
+                  x &&
+                  [
+                    x.id,
+                    x.worker,
+                    x.customer,
+                    base.find((y) => y.id === x.id)?.customer,
+                    base.find((y) => y.id === x.id)?.worker,
+                  ].includes(link.id),
+              )
+            )
+              await portalAction("publish", profile, a);
+          }
+        }
+        localStorage[mode] = JSON.stringify(a);
       }
-      const next = rows.filter((x) => x.id !== r.id);
-      if (!remove) next.unshift(r);
-      if (mode !== "cloud") localStorage[mode] = JSON.stringify(next);
-      save(next);
+      save(a);
       set(null);
+      warn("");
     } catch (e) {
       alert(e.message);
     } finally {
       lock(false);
     }
   }
+  const enabled = rows.filter(
+    (r) => r.kind === "Rule" && r.status === "Enabled",
+  );
+  useEffect(() => {
+    if (!busy && enabled.length && !edit) {
+      const batch = drafts(rows, enabled);
+      if (batch.length) commit(batch);
+    }
+  }, [rows, time]);
   function row(r) {
-    const Icon = icons[r.b],
-      job = r.kind === "Job",
-      item = r.kind === "Stock";
+    const person = name(r.worker) || name(r.customer) || r.author;
     return (
-      <button className={"row c" + r.b} key={r.id} onClick={() => set(r)}>
-        {job && <time>{r.time}</time>}
-        <span className="tile">
-          <Icon size={17} />
-        </span>
+      <button className="row" key={r.id} onClick={() => set(r)}>
+        <span className={"dot d" + r.b} />
         <span className="grow">
-          <strong>{r.title}</strong>
+          <strong>
+            {r.issue ? "⚑ " : ""}
+            {r.title}
+          </strong>
           <small>
-            {biz[r.b]} · {job ? r.type : item ? "Min. " + r.minimum : r.kind}
+            {[
+              biz[r.b],
+              person,
+              r.role,
+              r.kind === "Job" ? r.type : null,
+              r.kind === "Report" ? r.notes : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </small>
         </span>
-        {!item && (!job || !home || query) && (
-          <small>{format(r.date, { dateStyle: "medium" })}</small>
-        )}
-        {job ? (
-          <em>{r.status}</em>
-        ) : item ? (
-          <strong>
-            {r.amount <= r.minimum ? "Low · " : ""}
-            {r.amount} units
-          </strong>
-        ) : (
-          <strong className={r.kind === "Income" ? "green" : ""}>
-            {r.kind === "Income" ? "+" : "−"} {money(r.amount)}
-          </strong>
-        )}
-        <ChevronRight size={15} />
+        <small>
+          {r.kind === "Job" ? r.time + " · " : ""}
+          {fmt(r.date)}
+        </small>
+        <em>
+          {priced.includes(r.kind)
+            ? money(r.amount)
+            : r.kind === "Stock"
+              ? r.amount + " units"
+              : r.status || r.kind}
+        </em>
+        <ChevronRight size={13} />
       </button>
     );
   }
-  const empty = <p className="empty">No records here yet</p>;
-  const add = page === 2 ? "Income" : page === 3 ? "Stock" : "Job";
-  const nav = (i) => {
-    let Icon = navIcons[i];
-    return (
-      <button
-        key={i}
-        className={"nav c" + (i - 4) + (page === i ? " on" : "")}
-        onClick={() => navigate(i)}
-      >
-        <Icon size={18} />
-        {pages[i]}
-      </button>
-    );
+  function list(a) {
+    return a.length ? a.map(row) : <p className="empty">No matching records</p>;
+  }
+  const ctx = {
+    rows: scoped,
+    b,
+    name,
+    by,
+    workers,
+    reports,
+    missing,
+    pending,
+    overdue,
+    invoices,
+    due,
+    low,
+    today,
+    nav,
+    create,
+    set,
+    commit,
+    list,
+    portal,
+    portalAction,
+    mode,
+    range,
+    period,
+    change,
+    user,
+    db,
   };
-  const patch = (o) => set({ ...edit, ...o });
-  return (
-    <div>
-      {menu && <div className="cover" onClick={() => toggle(false)} />}
-      <aside className={menu ? "open" : ""}>
-        <div className="brand">
-          <Aperture size={36} />
+  function dispatch(d) {
+    const scheduled = jobs.filter(
+      (j) => j.date === d && j.status !== "Cancelled",
+    );
+    const ids = [
+      ...new Set([
+        ...scheduled.map((j) => j.worker || ""),
+        ...workers.filter((w) => w.status === "Active").map((w) => w.id),
+      ]),
+    ];
+    const start = Math.min(420, ...scheduled.map((r) => mins(r.time))),
+      end = Math.max(
+        1140,
+        ...scheduled.map((r) => mins(r.time) + (r.duration || 2) * 60),
+      );
+    const pos = (m) => (100 * (m - start)) / (end - start) + "%";
+    return (
+      <section className="dispatch">
+        <div className="head">
           <div>
-            Directorcrix<small>Management System</small>
-          </div>
-        </div>
-        <label>Workspace</label>
-        {[0, 1, 2, 3].map(nav)}
-        <label>Businesses</label>
-        {[4, 5, 6].map(nav)}
-        <div className="grow" />
-        {nav(7)}
-        <button className="profile" onClick={() => navigate(7)}>
-          <span>DC</span>
-          <div>
-            Directorcrix
+            <h3>Dispatch</h3>
             <small>
-              {mode === "demo"
-                ? "Demo workspace"
-                : mode === "local"
-                  ? "Local workspace"
-                  : "Supabase"}
+              {scheduled.length} jobs · {ids.filter(Boolean).length} workers
             </small>
           </div>
-          <ChevronRight size={16} />
+          {page === "Home" ? (
+            <button onClick={() => nav("Dispatch")}>
+              Open dispatch <ArrowUpRight />
+            </button>
+          ) : (
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => pick(e.target.value)}
+            />
+          )}
+        </div>
+        <div className="scroll">
+          <div className="timeline">
+            <div className="ticks">
+              {Array.from({ length: 6 }, (_, i) => (
+                <small key={i}>
+                  {String(
+                    Math.floor((start + ((end - start) * i) / 6) / 60),
+                  ).padStart(2, "0")}
+                  :00
+                </small>
+              ))}
+            </div>
+            {ids.map((id) => {
+              const tasks = scheduled.filter((j) => (j.worker || "") === id);
+              return (
+                <div className="lane" key={id}>
+                  <button
+                    onClick={() => create("Job", { worker: id || undefined })}
+                  >
+                    {name(id) || "Unassigned"}
+                  </button>
+                  <div>
+                    {tasks.map((j) => (
+                      <button
+                        className={"bar d" + j.b}
+                        key={j.id}
+                        title={j.title + " · " + j.time}
+                        onClick={() => set(j)}
+                        style={{
+                          marginLeft: pos(mins(j.time)),
+                          width: pos(start + 60 * (j.duration || 2)),
+                        }}
+                      >
+                        {j.title}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+            {!ids.length && (
+              <button onClick={() => create("Worker")}>
+                + Add your first worker
+              </button>
+            )}
+            {d === day() && mins(time) >= start && mins(time) <= end && (
+              <i style={{ left: pos(mins(time)) }} />
+            )}
+          </div>
+        </div>
+      </section>
+    );
+  }
+  function panel(title, p, a) {
+    return (
+      <section>
+        <div className="head">
+          <h3>{title}</h3>
+          <button onClick={() => nav(p)}>
+            View all <ArrowUpRight />
+          </button>
+        </div>
+        {list(a.slice(0, 4))}
+      </section>
+    );
+  }
+  const elapsed = live ? Math.max(0, mins(time) - mins(live.time)) : 0;
+  function home() {
+    return (
+      <>
+        <div className="brief">
+          <div>
+            <small>
+              {new Date().toLocaleDateString("en-GB", {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+              })}
+            </small>
+            <h1>
+              Good{" "}
+              {+time.slice(0, 2) < 12
+                ? "morning"
+                : +time.slice(0, 2) < 18
+                  ? "afternoon"
+                  : "evening"}
+              , Directorcrix
+            </h1>
+            <small>
+              {today.length} jobs today, {done.length} completed
+            </small>
+          </div>
+          <section>
+            <div>
+              <h4>Overnight</h4>
+              {unread.length} unread messages ·{" "}
+              {by("Call").filter((r) => r.status === "Missed").length} missed
+              calls
+              <br />
+              {reports.filter((r) => r.date >= day(-1)).length} reports since
+              yesterday
+              <br />
+              {money(
+                total(
+                  scoped.filter((r) => r.date === day(-1)),
+                  "Income",
+                ),
+              )}{" "}
+              received yesterday
+            </div>
+            <div>
+              <h4>Needs a decision today</h4>
+              <button onClick={() => nav("Invoices")}>
+                {overdue.length} overdue invoices ·{" "}
+                {money(total(overdue, "Invoice"))}
+              </button>
+              <button
+                onClick={() => {
+                  nav("Daily reports");
+                  choose("Awaiting review");
+                }}
+              >
+                {pending.length} reports to review · {missing.length} missing
+              </button>
+              <button onClick={() => nav("Certificates")}>
+                {due.length} certificates due within 7 days
+              </button>
+              <button onClick={() => nav("Vans and stock")}>
+                {low.length} low stock items
+              </button>
+            </div>
+          </section>
+        </div>
+        <div className="metrics">
+          <button
+            className="feature"
+            onClick={() => (live ? set(live) : nav("Dispatch"))}
+          >
+            <Aperture />
+            <div>
+              <small>On site now</small>
+              <h1>
+                {live
+                  ? Math.floor(elapsed / 60) + "h " + (elapsed % 60) + "m"
+                  : "—"}
+              </h1>
+              {live ? name(live.worker) || "Unassigned" : "No active visits"}
+              <small>{live?.title || "Open dispatch"}</small>
+            </div>
+          </button>
+          <button onClick={() => nav("Jobs")}>
+            <small>Today</small>
+            <h1>
+              {done.length} <span>of {today.length}</span>
+            </h1>
+            Jobs done
+            <progress max={today.length || 1} value={done.length} />
+          </button>
+          <button onClick={() => nav("Invoices")}>
+            <small>Owed to you</small>
+            <h2>{money(total(invoices, "Invoice"))}</h2>
+            {overdue.length} overdue
+          </button>
+          <button onClick={() => (next ? set(next) : create("Job"))}>
+            <small>Next up</small>
+            <h1>{next?.time || "—"}</h1>
+            {next?.title || "Schedule a job"}
+            <small>
+              {next &&
+                fmt(next.date) + " · " + (name(next.worker) || "Unassigned")}
+            </small>
+          </button>
+        </div>
+        <div className="wide">
+          {dispatch(day())}
+          {panel("Bookings", "Schedule", today)}
+        </div>
+        <div className="trio">
+          <section>
+            <div className="head">
+              <h3>Financial overview</h3>
+              <button onClick={() => nav("Reports")}>
+                <TrendingUp />
+              </button>
+            </div>
+            <small>Revenue · last {range} days</small>
+            <h2>{money(total(recent, "Income"))}</h2>
+            <small>{money(net)} net profit</small>
+            {biz.map(
+              (n, i) =>
+                (b < 0 || b === i) && (
+                  <button key={n} className="line" onClick={() => select(i)}>
+                    {n}
+                    <b>
+                      {money(
+                        total(
+                          recent.filter((r) => r.b === i),
+                          "Income",
+                        ),
+                      )}
+                    </b>
+                  </button>
+                ),
+            )}
+          </section>
+          {panel("Worker reports", "Daily reports", pending)}
+          {panel("Live inbox", "Inbox", by("Message"))}
+        </div>
+      </>
+    );
+  }
+  const choices =
+    page === "Finances"
+      ? ["Income", "Expense"]
+      : page === "Vans and stock"
+        ? ["Stock", "Vehicle"]
+        : [kind];
+  let items =
+    page === "Schedule"
+      ? jobs.filter((r) => r.date === date)
+      : page === "Jobs"
+        ? jobs
+        : scoped.filter((r) => choices.includes(r.kind));
+  if (page === "Daily reports" && filter === "Awaiting review") items = pending;
+  else if (page === "Daily reports" && filter !== "History")
+    items = items.filter((r) => r.date === date);
+  const filters =
+    page === "Daily reports"
+      ? [
+          "All",
+          "Awaiting review",
+          "Submitted",
+          "Follow up",
+          "Reviewed",
+          "History",
+        ]
+      : choices.length > 1
+        ? ["All", ...choices]
+        : ["All", ...(statuses[kind] || [])];
+  if (!["All", "History", "Awaiting review"].includes(filter))
+    items = items.filter((r) => r.kind === filter || r.status === filter);
+  const results = scoped.filter((r) =>
+    [
+      r.title,
+      r.notes,
+      r.phone,
+      r.status,
+      r.kind,
+      name(r.worker),
+      name(r.customer),
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.toLowerCase()),
+  );
+  return (
+    <div className={ask ? "asking" : ""}>
+      {menu && <div className="shade" onClick={() => toggle(false)} />}
+      <aside className={menu ? "open" : ""}>
+        <button className="logo" onClick={() => nav("Home")}>
+          <Aperture />
+          Directorcrix <PanelLeft />
         </button>
+        {Object.entries(groups).map(([label, links]) => (
+          <div key={label}>
+            <small>{label}</small>
+            {links.map((p) => {
+              const Icon = icons[pages.indexOf(p)],
+                n =
+                  p === "Inbox"
+                    ? unread.length
+                    : p === "Daily reports"
+                      ? pending.length
+                      : 0;
+              return (
+                <button
+                  key={p}
+                  onClick={() => nav(p)}
+                  className={page === p ? "active" : ""}
+                >
+                  <Icon />
+                  {p}
+                  {n > 0 && <b>{n}</b>}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </aside>
       <main>
         <header>
           <button className="mobile" onClick={() => toggle(true)}>
             <Menu />
           </button>
-          <h3>{pages[page]}</h3>
-          <div className="grow" />
-          <div className="search">
-            <Search size={16} />
+          <select
+            aria-label="Business workspace"
+            value={b}
+            onChange={(e) => select(+e.target.value)}
+          >
+            <option value="-1">All businesses</option>
+            {biz.map((n, i) => (
+              <option key={n} value={i}>
+                {n}
+              </option>
+            ))}
+          </select>
+          <button className="mode" onClick={() => nav("Business setup")}>
+            {mode === "demo" ? "Demo" : mode === "local" ? "Local" : "Cloud"}
+          </button>
+          <span className="grow" />
+          <button onClick={() => show(!ask)}>
+            <MessageSquare />
+            Ask
+          </button>
+          <label className="find">
+            <Search />
             <input
-              placeholder="Search records…"
               value={query}
               onChange={(e) => search(e.target.value)}
+              placeholder="Search customers, jobs, workers…"
             />
             {query && (
               <button onClick={() => search("")}>
-                <X size={15} />
+                <X />
               </button>
             )}
-          </div>
-          <button
-            className="primary"
-            onClick={() => create(add)}
-            disabled={mode === "cloud" && !user}
-          >
-            <Plus size={17} />
-            New record
+          </label>
+          <button onClick={() => create("Job")}>
+            <Plus />
+            New job
           </button>
+          <button title="Inbox" onClick={() => nav("Inbox")}>
+            <Inbox />
+          </button>
+          <button onClick={() => nav("Business setup")}>DC</button>
         </header>
         {error && <p>{error}</p>}
         {mode === "cloud" && !user ? (
@@ -308,430 +848,99 @@ function App() {
                 type="password"
                 placeholder="Password"
               />
-              <button className="primary">Sign in</button>
+              <button>Sign in</button>
             </form>
             <button onClick={() => change("demo")}>Return to demo</button>
           </section>
-        ) : query || (!home && page !== 7) ? (
+        ) : query ? (
           <section>
-            <div className="head">
-              <h2>{query ? "Search results" : pages[page]}</h2>
-              {!query && (
-                <select value={filter} onChange={(e) => choose(e.target.value)}>
-                  {["All", ...biz].map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
-              )}
-            </div>
-            {list.filter(
-              (r) => query || filter === "All" || biz[r.b] === filter,
-            ).length
-              ? list
-                  .filter(
-                    (r) => query || filter === "All" || biz[r.b] === filter,
-                  )
-                  .map(row)
-              : empty}
+            <h2>Search results</h2>
+            {list(results)}
           </section>
-        ) : page === 7 ? (
-          <section className="settings">
-            <h2>Workspace settings</h2>
-            <p>
-              Demo and local records stay in this browser. Switching keeps each
-              workspace separate.
-            </p>
-            {["demo", "local", "cloud"].map((m, i) => (
-              <button
-                key={m}
-                disabled={m === "cloud" && !db}
-                onClick={() => change(m)}
-              >
-                {
-                  [
-                    "Demo with sample data",
-                    "Local business records",
-                    "Supabase cloud",
-                  ][i]
-                }{" "}
-                {m === mode ? " · Active" : ""}
-              </button>
-            ))}
-            {!db && (
-              <p>
-                Supabase is pending setup. See README.md for connection steps.
-              </p>
-            )}
-            {user && (
-              <button onClick={() => db.auth.signOut()}>Sign out</button>
-            )}
-            <a
-              download={"directorcrix-" + mode + "-" + day() + ".json"}
-              href={
-                "data:application/json;charset=utf-8," +
-                encodeURIComponent(JSON.stringify(rows))
-              }
-            >
-              <Download size={16} /> Export records
-            </a>
-          </section>
+        ) : page === "Home" ? (
+          home()
         ) : (
           <>
-            <div className="welcome">
+            <div className="head title">
               <div>
-                <h1>
-                  {b < 0
-                    ? "Good " +
-                      (new Date().getHours() < 12
-                        ? "morning"
-                        : new Date().getHours() < 18
-                          ? "afternoon"
-                          : "evening") +
-                      ", Directorcrix"
-                    : biz[b]}
-                </h1>
+                <h1>{page}</h1>
                 <small>
-                  {format(day(), {
-                    weekday: "long",
-                    month: "long",
-                    day: "numeric",
-                    year: "numeric",
-                  })}
+                  {biz[b] || "All businesses"} ·{" "}
+                  {mode === "demo" ? "Sample data" : "Directorcrix"}
                 </small>
               </div>
-              <select value={range} onChange={(e) => period(+e.target.value)}>
-                {[7, 14, 30, 90].map((x) => (
-                  <option key={x} value={x}>
-                    Last {x} days
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="cards">
-              {b < 0
-                ? biz.map((name, i) => {
-                    let Icon = icons[i];
-                    return (
-                      <button
-                        key={i}
-                        className={"card c" + i}
-                        onClick={() => navigate(i + 4)}
-                      >
-                        <Art i={i} />
-                        <div className="head">
-                          <Icon size={20} />
-                          {name}
-                          <ArrowUpRight size={17} />
-                        </div>
-                        <small>Revenue</small>
-                        <h2>
-                          {money(
-                            total(
-                              recent.filter((r) => r.b === i),
-                              "Income",
-                            ),
-                          )}
-                        </h2>
-                      </button>
-                    );
-                  })
-                : ["Jobs scheduled", "Stock items", "Low stock"].map(
-                    (name, i) => (
-                      <button
-                        key={i}
-                        className={"card c" + b}
-                        onClick={() => {
-                          navigate(i ? 3 : 1);
-                          choose(biz[b]);
-                        }}
-                      >
-                        <div>{name}</div>
-                        <h2>
-                          {
-                            [
-                              jobs.filter((j) => j.status === "Scheduled"),
-                              stock,
-                              low,
-                            ][i].length
-                          }
-                        </h2>
-                      </button>
-                    ),
-                  )}
-            </div>
-            <div className="split">
-              <section>
-                <div className="head">
-                  <h3>Financial overview</h3>
-                  <button onClick={() => navigate(2)}>
-                    <ArrowUpRight size={18} />
-                  </button>
-                </div>
-                <small>Net profit</small>
-                <h1>{money(income - cost)}</h1>
-                <div className="legend">
-                  <span>Income</span>
-                  <span>Expenses</span>
-                </div>
-                <Chart rows={recent} range={range} />
-              </section>
-              <section>
-                <div className="head">
-                  <h3>Today’s schedule</h3>
-                  <button onClick={() => navigate(1)}>
-                    View all <ChevronRight size={14} />
-                  </button>
-                </div>
-                {today.length ? today.slice(0, 4).map(row) : empty}
-              </section>
-            </div>
-            <section>
-              <div className="head">
-                <h3>Recent transactions</h3>
-                <button onClick={() => navigate(2)}>
-                  View all <ChevronRight size={14} />
+              {pageKind[page] && (
+                <button className="white" onClick={() => create()}>
+                  <Plus />
+                  New {kind.toLowerCase()}
                 </button>
-              </div>
-              {finances.length ? finances.slice(0, 5).map(row) : empty}
-            </section>
-            {b >= 0 && (
-              <section>
-                <h3>Business records</h3>
-                {[...jobs, ...stock].map(row)}
-              </section>
+              )}
+            </div>
+            {page === "Dispatch" ? (
+              dispatch(date)
+            ) : page === "Automations" || page === "Everything it does" ? (
+              <Rules {...ctx} log={page !== "Automations"} />
+            ) : !pageKind[page] || page === "Opportunities" ? (
+              <Extras {...ctx} page={page} all={rows} />
+            ) : (
+              <>
+                {page === "Daily reports" && (
+                  <section>
+                    <div className="head">
+                      <h3>Awaiting reports · {missing.length}</h3>
+                      <input
+                        type="date"
+                        value={date}
+                        onChange={(e) => pick(e.target.value)}
+                      />
+                    </div>
+                    <div className="tabs">
+                      {missing.map((w) => (
+                        <button
+                          key={w.id}
+                          onClick={() =>
+                            create("Report", { worker: w.id, b: w.b })
+                          }
+                        >
+                          {w.title} +
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                {["Team", "Customer portal"].includes(page) && (
+                  <Portal {...ctx} client={page === "Customer portal"} />
+                )}
+                <section>
+                  <div className="head">
+                    <div className="tabs">
+                      {filters.map((f) => (
+                        <button
+                          key={f}
+                          className={filter === f ? "active" : ""}
+                          onClick={() => choose(f)}
+                        >
+                          {f}
+                        </button>
+                      ))}
+                    </div>
+                    {page === "Schedule" && (
+                      <input
+                        type="date"
+                        value={date}
+                        onChange={(e) => pick(e.target.value)}
+                      />
+                    )}
+                  </div>
+                  {list(items)}
+                </section>
+              </>
             )}
           </>
         )}
       </main>
-      {edit && (
-        <div className="cover">
-          <section className="modal">
-            <div className="head">
-              <h2>
-                {rows.some((r) => r.id === edit.id) ? "Edit" : "New"} record
-              </h2>
-              <button onClick={() => set(null)}>
-                <X />
-              </button>
-            </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                update();
-              }}
-            >
-              <label>
-                Record type
-                <select
-                  value={edit.kind}
-                  onChange={(e) =>
-                    patch({
-                      kind: e.target.value,
-                      type: types[edit.b][0],
-                      time: "09:00",
-                      status: "Scheduled",
-                      amount: "",
-                      minimum: 0,
-                    })
-                  }
-                >
-                  {kinds.map((k) => (
-                    <option key={k}>{k}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Business
-                <select
-                  value={edit.b}
-                  onChange={(e) =>
-                    patch({
-                      b: +e.target.value,
-                      type: types[e.target.value][0],
-                    })
-                  }
-                >
-                  {biz.map((n, i) => (
-                    <option value={i} key={i}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Title
-                <input
-                  required
-                  value={edit.title}
-                  onChange={(e) => patch({ title: e.target.value })}
-                />
-              </label>
-              <label>
-                Date
-                <input
-                  required
-                  type="date"
-                  value={edit.date}
-                  onChange={(e) => patch({ date: e.target.value })}
-                />
-              </label>
-              {edit.kind === "Job" ? (
-                <>
-                  <label>
-                    Time
-                    <input
-                      required
-                      type="time"
-                      value={edit.time}
-                      onChange={(e) => patch({ time: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    Service
-                    <select
-                      value={edit.type}
-                      onChange={(e) => patch({ type: e.target.value })}
-                    >
-                      {types[edit.b].map((t) => (
-                        <option key={t}>{t}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Status
-                    <select
-                      value={edit.status}
-                      onChange={(e) => patch({ status: e.target.value })}
-                    >
-                      {[
-                        "Scheduled",
-                        "In progress",
-                        "Completed",
-                        "Cancelled",
-                      ].map((t) => (
-                        <option key={t}>{t}</option>
-                      ))}
-                    </select>
-                  </label>
-                </>
-              ) : (
-                <>
-                  <label>
-                    {edit.kind === "Stock" ? "Quantity" : "Amount (TZS)"}
-                    <input
-                      required
-                      type="number"
-                      min="0"
-                      value={edit.amount}
-                      onChange={(e) => patch({ amount: e.target.value })}
-                    />
-                  </label>
-                  {edit.kind === "Stock" && (
-                    <label>
-                      Minimum quantity
-                      <input
-                        required
-                        type="number"
-                        min="0"
-                        value={edit.minimum}
-                        onChange={(e) => patch({ minimum: e.target.value })}
-                      />
-                    </label>
-                  )}
-                </>
-              )}
-              <label>
-                Notes
-                <textarea
-                  value={edit.notes}
-                  onChange={(e) => patch({ notes: e.target.value })}
-                />
-              </label>
-              <button disabled={busy} className="primary">
-                Save record
-              </button>
-              {rows.some((r) => r.id === edit.id) && (
-                <button
-                  disabled={busy}
-                  type="button"
-                  onClick={() => update(true)}
-                >
-                  Delete
-                </button>
-              )}
-            </form>
-          </section>
-        </div>
-      )}
-    </div>
-  );
-}
-function Chart({ rows, range }) {
-  const points = Array.from({ length: range }, (_, i) => day(1 - range + i));
-  const series = ["Income", "Expense"].map((k) =>
-    points.map((d) =>
-      total(
-        rows.filter((r) => r.date === d),
-        k,
-      ),
-    ),
-  );
-  const max = Math.ceil(Math.max(1, ...series.flat()) / 400000) * 400000;
-  return (
-    <div className="chart">
-      <svg viewBox="0 0 500 155" preserveAspectRatio="none">
-        {[0, 1, 2, 3, 4].map((i) => (
-          <g key={i}>
-            <path
-              stroke="#ffffff18"
-              strokeDasharray="4 4"
-              d={"M46 " + (8 + i * 30) + "H498"}
-            />
-            <text y={12 + i * 30} x="0">
-              {+((max * (4 - i)) / 4000000).toFixed(2)}M
-            </text>
-            <text
-              x={46 + i * 112}
-              y="151"
-              textAnchor={i === 4 ? "end" : i ? "middle" : "start"}
-            >
-              {format(points[Math.round((i * (range - 1)) / 4)])}
-            </text>
-          </g>
-        ))}
-        {series.map((s, j) => {
-          const color = j ? "#aea4ea" : "#ffae79",
-            dx = 450 / (range - 1),
-            y = (i) => 128 - (s[i] / max) * 120;
-          let path = "M46 " + y(0);
-          for (let i = 1; i < range; i++) {
-            const mid = 46 + (i - 0.5) * dx;
-            path +=
-              " C" +
-              mid +
-              " " +
-              y(i - 1) +
-              " " +
-              mid +
-              " " +
-              y(i) +
-              " " +
-              (46 + i * dx) +
-              " " +
-              y(i);
-          }
-          return (
-            <g key={j}>
-              <linearGradient id={"a" + j} x2="0" y2="1">
-                <stop stopColor={color} stopOpacity=".22" />
-                <stop offset="1" stopColor={color} stopOpacity="0" />
-              </linearGradient>
-              <path d={path + " V128H46Z"} fill={"url(#a" + j + ")"} />
-              <path d={path} fill="none" stroke={color} strokeWidth="2.3" />
-            </g>
-          );
-        })}
-      </svg>
+      {ask && <Assistant key={b + mode} {...ctx} close={() => show(false)} />}
+      {edit && <Editor {...ctx} rows={rows} edit={edit} busy={busy} />}
     </div>
   );
 }
