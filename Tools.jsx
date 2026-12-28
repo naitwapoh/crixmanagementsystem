@@ -1,4 +1,5 @@
 import React, { useState as state } from "react";
+import { ChangePassword } from "./Accounts";
 import { Plus, X, Send } from "lucide-react";
 import { day, businesses as biz } from "./data";
 import { triggers, make, money, total } from "./model";
@@ -293,6 +294,7 @@ export function Extras({
             Export all businesses
           </a>
         </div>
+        {account && <ChangePassword />}
       </section>
     );
   if (page === "Job profit")

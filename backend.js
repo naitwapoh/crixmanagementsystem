@@ -121,7 +121,7 @@ export function buildApp({
     )
       return fail(res, "Enter a valid username and password.");
     if (code) {
-      if (typeof code !== "string" || password.length < 12)
+      if (typeof code !== "string" || password.length < 8)
         return fail(res, "Use at least 12 characters for your password.");
       const hash = digest(code.trim());
       const a = await one(
@@ -134,6 +134,8 @@ export function buildApp({
         (a.id !== "owner" && a.login.toLowerCase() !== login.toLowerCase())
       )
         return fail(res, "Invalid or expired activation details.");
+      if (password.length < 12 && a.id !== "owner")
+        return fail(res, "Use at least 12 characters for your password.");
       const salt = token(),
         key = await derive(password, salt);
       try {
@@ -302,6 +304,41 @@ export function buildApp({
     res.json({ ok: true });
   });
   app.use("/api", (req, res, next) => (req.owner ? next() : fail(res)));
+  app.post("/api/password", limit, async (req, res) => {
+    const { current, password } = req.body;
+    if (
+      typeof current !== "string" ||
+      current.length > 256 ||
+      typeof password !== "string" ||
+      password.length < 12 ||
+      password.length > 256 ||
+      password === current
+    )
+      return fail(
+        res,
+        "Choose a different password of 12 to 256 characters.",
+        400,
+      );
+    const [salt, stored] = req.account.password.split(":");
+    if (
+      !timingSafeEqual(await derive(current, salt), Buffer.from(stored, "hex"))
+    )
+      return fail(res, "Current password is incorrect.");
+    const nextSalt = token();
+    const encoded =
+      nextSalt + ":" + (await derive(password, nextSalt)).toString("hex");
+    const updated = await run(
+      "update accounts set password=?, version=version+1 where id=? and version=?",
+      encoded,
+      req.account.id,
+      req.account.version,
+    );
+    if (!updated.changes) return fail(res, "Please sign in again.", 401);
+    req.session.version = (
+      await one("select version from accounts where id=?", req.account.id)
+    ).version;
+    res.json({ ok: true });
+  });
   app.post("/api/access", async (req, res) => {
     const { id, login, revoke } = req.body;
     if (

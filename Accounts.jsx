@@ -130,7 +130,7 @@ function SignIn({ refresh }) {
             <input
               name="password"
               type="password"
-              minLength={12}
+              minLength={activate ? 12 : 1}
               required
               autoComplete={activate ? "new-password" : "current-password"}
             />
@@ -157,6 +157,70 @@ function SignIn({ refresh }) {
         </button>
       </section>
     </div>
+  );
+}
+export function ChangePassword() {
+  const [message, say] = state(""),
+    [busy, lock] = state(false);
+  return (
+    <details style={{ marginTop: 20 }}>
+      <summary style={{ cursor: "pointer" }}>Change password</summary>
+      <form
+        style={{ maxWidth: 420, marginTop: 14 }}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          const { current, password, confirm } = Object.fromEntries(
+            new FormData(form),
+          );
+          if (password !== confirm) return say("New passwords do not match.");
+          lock(true);
+          try {
+            await request("password", { current, password });
+            form.reset();
+            say("Password changed. Other sessions have been signed out.");
+          } catch (err) {
+            say(err.message);
+          } finally {
+            lock(false);
+          }
+        }}
+      >
+        <label>
+          Current password
+          <input
+            type="password"
+            name="current"
+            autoComplete="current-password"
+            required
+          />
+        </label>
+        <label>
+          New password · 12 characters minimum
+          <input
+            type="password"
+            name="password"
+            autoComplete="new-password"
+            minLength={12}
+            maxLength={256}
+            required
+          />
+        </label>
+        <label>
+          Confirm new password
+          <input
+            type="password"
+            name="confirm"
+            autoComplete="new-password"
+            required
+          />
+        </label>
+        <button className="white" disabled={busy}>
+          Update password
+        </button>
+        <small role="status">{message}</small>
+      </form>
+    </details>
   );
 }
 export function Access({ workers, account, refresh }) {
