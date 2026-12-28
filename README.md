@@ -30,9 +30,9 @@ The development preview at http://localhost:5176 uses browser-only storage for d
 
 Run npm test with npm run dev running, and npm run test:accounts after building. Tests require Chrome. The account test starts an isolated server and database with synthetic accounts. It checks mobile navigation, worker activation, authorization, daily submission, owner visibility and revocation.
 
-## Vercel with Neon
+## Vercel with Supabase Postgres
 
-Use the Vite preset, the repository root, and the default dist output. The api directory deploys the account endpoints separately from the static dashboard. Connect a dedicated Neon Postgres database to the Production environment. Configure DATABASE_URL (or POSTGRES_URL) using Neon's pooled URL. Keep development and preview deployments separate from production data.
+Use the Vite preset, the repository root, and the default dist output. The api directory deploys the account endpoints separately from the static dashboard. Set SUPABASE_DB_URL as a sensitive Production variable containing the transaction pooler URI for the dedicated app role. Use the private directorcrix schema. The role needs usage and create on that schema. Keep development and preview deployments separate from production data. The application manages its own sessions. The legacy supabase.sql file and API keys are not used.
 
 Set OWNER_SETUP_CODE as a sensitive Production environment variable with a random value of at least 24 characters. Do not prefix these server variables with VITE_. Redeploy after configuring them. The first API request creates the directorcrix schema and a 24-hour owner activation. On the live site select Activate account, enter the private setup code and choose a username and password. Remove the setup variable after successful activation. A new code cannot override an activated owner.
 

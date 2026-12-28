@@ -46,7 +46,8 @@ export async function postgresApp(pool, secure = true) {
   }
   const secret = await transaction(async (_, client) => {
     await client.query("SELECT pg_advisory_xact_lock(724913872)");
-    for (const q of schema) await client.query(q);
+    const ready = (await client.query("SELECT to_regnamespace('directorcrix') IS NOT NULL AS present")).rows[0].present;
+    for (const q of schema.slice(ready ? 2 : 0)) await client.query(q);
     await client.query(
       "INSERT INTO directorcrix.config VALUES ('session',$1) ON CONFLICT DO NOTHING",
       [randomBytes(48).toString("hex")],
