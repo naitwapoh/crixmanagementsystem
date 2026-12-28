@@ -1,0 +1,25 @@
+{
+  "name": "directorcrix-management-system",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "test": "node smoke.mjs",
+    "dev": "vite --port 5176 --strictPort",
+    "build": "vite build"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "dependencies": {
+    "@fontsource-variable/manrope": "^6.0.0",
+    "@supabase/supabase-js": "^2.121.0",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.6"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3"
+  }
+}
