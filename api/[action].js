@@ -1,4 +1,5 @@
 import pg from "pg";
+import { readFileSync } from "node:fs";
 import { postgresApp } from "../postgres.js";
 let app, pool;
 export default async function handler(req, res) {
@@ -14,7 +15,10 @@ export default async function handler(req, res) {
   try {
     pool ??= new pg.Pool({
       connectionString,
-      ssl: { rejectUnauthorized: true },
+      ssl: {
+        rejectUnauthorized: true,
+        ca: readFileSync(new URL("../supabase-ca.crt", import.meta.url), "utf8"),
+      },
       max: 2,
       idleTimeoutMillis: 10000,
       connectionTimeoutMillis: 10000,
