@@ -121,7 +121,7 @@ export function buildApp({
     )
       return fail(res, "Enter a valid username and password.");
     if (code) {
-      if (typeof code !== "string" || password.length < 8)
+      if (typeof code !== "string" || password.length < 12)
         return fail(res, "Use at least 12 characters for your password.");
       const hash = digest(code.trim());
       const a = await one(
@@ -134,8 +134,6 @@ export function buildApp({
         (a.id !== "owner" && a.login.toLowerCase() !== login.toLowerCase())
       )
         return fail(res, "Invalid or expired activation details.");
-      if (password.length < 12 && a.id !== "owner")
-        return fail(res, "Use at least 12 characters for your password.");
       const salt = token(),
         key = await derive(password, salt);
       try {
