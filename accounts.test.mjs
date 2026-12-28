@@ -8,11 +8,15 @@ import assert from "node:assert/strict";
 import { day } from "./data.js";
 const dir = mkdtempSync(join(tmpdir(), "crix-")),
   url = "http://localhost:5193";
-const server = spawn(process.execPath, ["server.mjs"], {
-  env: { ...process.env, PORT: "5193", DATA_DIR: dir, NODE_ENV: "test" },
-  windowsHide: true,
-  stdio: ["ignore", "pipe", "inherit"],
-});
+const server = spawn(
+  process.execPath,
+  [process.argv.includes("--postgres") ? "pg-test.mjs" : "server.mjs"],
+  {
+    env: { ...process.env, PORT: "5193", DATA_DIR: dir, NODE_ENV: "test" },
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "inherit"],
+  },
+);
 const ready = new Promise((resolve, reject) => {
   server.stdout.once("data", resolve);
   server.once("exit", () => reject(Error("Server exited")));

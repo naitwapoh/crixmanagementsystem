@@ -8,7 +8,8 @@
     "build": "vite build",
     "portal": "node portal.mjs",
     "start": "node server.mjs",
-    "test:accounts": "node accounts.test.mjs"
+    "test:accounts": "node accounts.test.mjs",
+    "test:postgres": "node accounts.test.mjs --postgres"
   },
   "keywords": [],
   "author": "",
@@ -21,11 +22,13 @@
     "express-session": "^1.19.0",
     "helmet": "^9.0.0",
     "lucide-react": "^1.96.0",
+    "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "vite": "^8.4.6"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "playwright": "^1.66.1",
     "prettier": "^3.10.3"
   }

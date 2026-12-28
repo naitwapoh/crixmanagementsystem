@@ -21,6 +21,12 @@ export async function request(path, data) {
     headers: { "Content-Type": "application/json", "X-Directorcrix": "1" },
     body: data ? JSON.stringify(data) : undefined,
   });
+  if (!res.headers.get("content-type")?.includes("application/json"))
+    throw Error(
+      res.status === 404
+        ? "The account API is missing from this deployment."
+        : "The account server returned an unexpected response.",
+    );
   const result = await res.json();
   if (!res.ok) throw Object.assign(Error(result.error), { status: res.status });
   return result;
@@ -423,8 +429,15 @@ export function Accounts({ Owner }) {
       set(await request("me"));
       say("");
     } catch (e) {
-      if (e.status === 401) set(null);
-      else say("Unable to refresh. Check your connection.");
+      if (e.status === 401) {
+        set(null);
+        say("");
+      } else
+        say(
+          e instanceof TypeError
+            ? "Unable to reach the account server. Check your connection."
+            : e.message,
+        );
     }
   }
   async function logout() {
@@ -441,7 +454,15 @@ export function Accounts({ Owner }) {
   }, [!!account]);
   return (
     <>
-      {msg && <p role="alert">{msg}</p>}
+      {msg && (
+        <div className={account ? "" : "sign"}>
+          <section role="alert">
+            <h2>Directorcrix</h2>
+            <p>{msg}</p>
+            <button onClick={refresh}>Retry</button>
+          </section>
+        </div>
+      )}
       {account === undefined ? null : !account ? (
         <SignIn refresh={refresh} />
       ) : account.owner ? (

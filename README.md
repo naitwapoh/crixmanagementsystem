@@ -30,6 +30,14 @@ The development preview at http://localhost:5176 uses browser-only storage for d
 
 Run npm test with npm run dev running, and npm run test:accounts after building. Tests require Chrome. The account test starts an isolated server and database with synthetic accounts. It checks mobile navigation, worker activation, authorization, daily submission, owner visibility and revocation.
 
-## Deployment later
+## Vercel with Neon
+
+Use the Vite preset, the repository root, and the default dist output. The api directory deploys the account endpoints separately from the static dashboard. Connect a dedicated Neon Postgres database to the Production environment. Configure DATABASE_URL (or POSTGRES_URL) using Neon's pooled URL. Keep development and preview deployments separate from production data.
+
+Set OWNER_SETUP_CODE as a sensitive Production environment variable with a random value of at least 24 characters. Do not prefix these server variables with VITE_. Redeploy after configuring them. The first API request creates the directorcrix schema and a 24-hour owner activation. On the live site select Activate account, enter the private setup code and choose a username and password. Remove the setup variable after successful activation. A new code cannot override an activated owner.
+
+The cloud database starts empty. The local SQLite database and setup file stay on the original computer. To check the cloud deployment, a signed-out request to /api/me should return JSON with status 401. Run npm run test:postgres after building to exercise the PostgreSQL adapter with an isolated PGlite database.
+
+## Alternative single-server deployment
 
 The account server uses Express and SQLite. It runs locally by default. Use a single Node service with persistent private storage, HTTPS via one trusted reverse proxy that overwrites forwarding headers, and no direct public access to the upstream port. Set NODE_ENV=production, PORT, DATA_DIR outside the web root, and a strong random SESSION_SECRET through the host's secret manager. Back up the persistent data directory. A new database has its own owner activation code. Do not publish credentials or setup files. A static upload of dist alone cannot serve the login API.
